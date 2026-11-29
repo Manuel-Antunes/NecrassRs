@@ -4,13 +4,13 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-actix-web = "4"
-necrassrs = "0.4.3"
-necrassrs-actix = "0.4.3"
+actix-web = { version = "4.19", default-features = false, features = ["macros"] }
+necrassrs = "0.4.8"
+necrassrs-actix = "0.4.8"
 
 [build-dependencies]
 miette = "7.6.0"
-necrassrs-build = "0.4.3"
+necrassrs-build = "0.4.8"
 
 [workspace]
 

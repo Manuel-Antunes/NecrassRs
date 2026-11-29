@@ -82,6 +82,14 @@ pub(crate) struct PreparedRequest {
     pub(crate) operation: Node<Operation>,
     pub(crate) provided_variables: JsonMap,
     pub(crate) variables: Valid<JsonMap>,
+    /// GraphQL literals for coerced variables, keyed by variable name. Filled by
+    /// `execution::prepare_variable_literals` before execution.
+    pub(crate) variable_literals:
+        std::collections::HashMap<reed_compiler::Name, Node<reed_compiler::ast::Value>>,
+    /// Request-scoped argument coercion cache and work budget.
+    pub(crate) argument_work: crate::execution::ArgumentWork,
+    /// Request-scoped field and list item budget.
+    pub(crate) execution_budget: crate::execution::ExecutionBudget,
 }
 
 pub(crate) struct PreparedOperation {
@@ -116,7 +124,10 @@ pub(crate) fn prepare_request(
         ast,
         ValidationOptions::default().work_multiplier,
     )?;
-    coerce_request_variables(schema, request, operation)
+    let mut prepared = coerce_request_variables(schema, request, operation)?;
+    crate::execution::prepare_variable_literals(schema, &mut prepared, |_, _, _, _| Ok(()))
+        .map_err(|error| RequestError::from(vec![*error]))?;
+    Ok(prepared)
 }
 
 pub(crate) fn parse_request(
@@ -182,6 +193,9 @@ pub(crate) fn coerce_request_variables(
         operation: prepared.operation,
         provided_variables: request.variables.clone(),
         variables,
+        variable_literals: Default::default(),
+        argument_work: Default::default(),
+        execution_budget: Default::default(),
     })
 }
 

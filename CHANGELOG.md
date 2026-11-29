@@ -1,6 +1,199 @@
 Changelog
 =========
 
+Version 0.4.8
+-------------
+
+Released on November 28, 2026.
+
+### necrassrs
+
+ -  Fixed `ExecutionOptions::argument_work_limit` counting a string argument
+    as one value regardless of its length, so one large string variable
+    passed under many aliases was copied for every alias without reaching the
+    limit. Each string now also counts its length in bytes, and the default
+    limit is raised from 1,000,000 to 4,000,000 so that a string argument as
+    large as the default HTTP body limit still fits. Requests that pass many
+    long strings to resolvers may now reach the limit. [GHSA-gc4x-f785-hfm2]
+ -  Fixed a small request making execution do unbounded work. Fragment
+    spreads that double the selected fields at every level, aliases repeating a
+    long returned list, aliased `__typename` under list items, and aliases of
+    `__schema` could each make a request of a few kilobytes execute millions
+    of fields or use more than a gigabyte of memory. The new
+    `ExecutionOptions::field_limit` and `ExecutionOptions::list_item_limit`
+    bound the fields executed and the list items completed in one response,
+    each with a default of 50,000; work is charged before it starts, and a
+    response over either limit drops resolvers that are still pending and is
+    replaced by `data: null` and a single error.
+    Top-level mutation fields are charged together, so a mutation over the
+    field limit performs no root field. The new
+    `ExecutionOptions::introspection_node_limit` bounds the values schema
+    introspection generates, with a default of 100,000, and an operation over
+    it fails as a request error. Each subscription event has its own budget.
+    GraphQL requests cannot override these server settings. Responses that
+    legitimately exceed a default, such as 5,000 list items with ten fields
+    each, now fail until the application raises the limit. Existing
+    exhaustive `ExecutionOptions` struct literals must add these fields or
+    use `..Default::default()`. [GHSA-gc4x-f785-hfm2]
+
+[GHSA-gc4x-f785-hfm2]: https://github.com/Necrass-Dev/NecrassRs/security/advisories/GHSA-gc4x-f785-hfm2
+
+### necrassrs-cli
+
+ -  The starter's `src/options.rs` now lists every `ExecutionOptions` field
+    with its default value instead of `..Default::default()`, so each
+    execution limit can be adjusted in place. Upgrading NecrassRs with a new
+    option makes the file fail to compile until the new field is added.
+
+### reed-compiler
+
+ -  Added `Execution::response_node_limit`, which bounds the values completed
+    for one response, and `introspection::partial_execute_with_node_limit`.
+    Each field value and list item counts once, and execution stops as soon as
+    the limit is exceeded with a request error instead of a partial response.
+    Both `Execution` and `introspection::partial_execute` now apply
+    `resolvers::DEFAULT_RESPONSE_NODE_LIMIT`, 100,000 values, by default;
+    previously the response size was unbounded, so aliases of `__schema`
+    could generate gigabytes of introspection data. Callers that need larger
+    responses must set a higher limit. [GHSA-gc4x-f785-hfm2]
+
+
+Version 0.4.7
+-------------
+
+Released on November 25, 2026.
+
+### necrassrs
+
+ -  Fixed request validation and field argument coercion work growing
+    quadratically with the number of fields that pass operation variables as
+    arguments. Responses and errors are unchanged. [GHSA-hq2r-87c2-972j]
+ -  Fixed resolver argument work multiplying with aliases and returned list
+    items. A large variable or list literal used by many aliases, or by a
+    field selected under every item of a long returned list, was copied for
+    every resolver call, so a small request could keep the server busy for
+    seconds. Fields under a returned list now share one coerced argument map,
+    and the new `ExecutionOptions::argument_work_limit` bounds the argument
+    values passed to resolvers in one response, with a default of 1,000,000.
+    A field over the limit fails with a field error and null propagates as for
+    other field errors; each subscription event has its own budget. GraphQL
+    requests cannot override this server setting. Existing exhaustive
+    `ExecutionOptions` struct literals must add this field or use
+    `..Default::default()`. [GHSA-9gx9-5rq5-8523]
+
+[GHSA-hq2r-87c2-972j]: https://github.com/Necrass-Dev/NecrassRs/security/advisories/GHSA-hq2r-87c2-972j
+[GHSA-9gx9-5rq5-8523]: https://github.com/Necrass-Dev/NecrassRs/security/advisories/GHSA-9gx9-5rq5-8523
+
+### reed-compiler
+
+ -  Fixed executable-document validation work growing quadratically with the
+    number of variable references, such as many aliased fields, repeated
+    arguments, or list items that use operation variables. Validation results
+    and diagnostics are unchanged. [GHSA-hq2r-87c2-972j]
+
+
+Version 0.4.6
+-------------
+
+Released on November 22, 2026.
+
+### necrassrs
+
+ -  Upgraded the `tracing` feature's OpenTelemetry dependencies from
+    `opentelemetry` 0.31 and `tracing-opentelemetry` 0.32 to
+    `opentelemetry` 0.33 and `tracing-opentelemetry` 0.34. This is a breaking
+    change for applications that enable the `tracing` feature: their
+    `opentelemetry`, `opentelemetry_sdk`, exporter, and
+    `tracing-opentelemetry` dependencies must move to the same versions, or
+    span names and OpenTelemetry context from NecrassRs will not reach their
+    tracer provider. `opentelemetry_sdk` 0.33 also fixes GHSA-w9wp-h8wv-79jx,
+    which affects 0.32.0 and earlier.
+
+### necrassrs-actix
+
+ -  Changed the `actix-web` dependency to require 4.19 or later and to disable
+    its default features. `necrassrs-actix` no longer enables Actix Web's
+    HTTP/2, compression, cookie, WebSocket, or macro features on the
+    application's behalf, so applications that disable them no longer pull in
+    `h2` 0.3, `brotli`, or `zstd`. An application that uses one of these
+    features must enable it on its own `actix-web` dependency; applications
+    that declare `actix-web = "4"` keep the defaults. Run
+    `cargo update -p actix-web -p actix-http` to pick up the fixed Actix Web
+    and Actix HTTP releases for RUSTSEC-2026-0446, RUSTSEC-2026-0447,
+    RUSTSEC-2026-0448, RUSTSEC-2026-0455, RUSTSEC-2026-0552,
+    RUSTSEC-2026-0553, and RUSTSEC-2026-0554; `actix-http` 3.21.3 or later
+    includes every fix. [[#101]]
+
+[#101]: https://github.com/Necrass-Dev/NecrassRs/issues/101
+
+### necrassrs-cli
+
+ -  Changed the Actix Web project created by `necrass init --framework actix`
+    to depend on `actix-web` 4.19 or later with default features disabled and
+    only the `macros` feature enabled. New projects no longer resolve Actix Web
+    and Actix HTTP releases affected by recent advisories, and no longer pull in
+    `h2` 0.3, which is affected by RUSTSEC-2026-0258, or `brotli` and `zstd`.
+    Enable features such as `http2` or the `compress-*` features on the
+    project's `actix-web` dependency when the application needs them.
+    [[#101]]
+
+
+Version 0.4.5
+-------------
+
+Released on November 22, 2026.
+
+### necrassrs
+
+ -  Fixed introspection requests bypassing the introspection list depth limit
+    by reusing a named fragment deeper than its first use, which let a small
+    request produce exponentially large introspection responses. Such requests
+    now fail as request errors before introspection runs, and the maintained
+    adapters return 422. Added
+    `ExecutionOptions::introspection_list_depth_limit` so applications can
+    change the limit; the default of 2 keeps the previous limit. GraphQL
+    requests cannot override this server setting. Existing exhaustive
+    `ExecutionOptions` struct literals must add this field or use
+    `..Default::default()`.
+
+### reed-compiler
+
+ -  Fixed `introspection::check_max_depth` accepting operations that nest more
+    introspection list fields than its limit when a named fragment is reused
+    deeper than its first use or inside another fragment, including reuse
+    primed by spreads skipped with `@skip`. Reused fragments now count toward
+    the same limit as fragments traversed for the first time. Added
+    `introspection::check_max_depth_with_limit` and
+    `introspection::DEFAULT_MAX_LIST_DEPTH` so callers can choose how many
+    nested `fields`, `inputFields`, `interfaces`, and `possibleTypes` lists
+    an operation may select.
+
+
+Version 0.4.4
+-------------
+
+Released on November 19, 2026.
+
+### necrassrs
+
+ -  Fixed a request within the default token limit aborting the server
+    process by overflowing the stack of a Tokio worker thread during
+    validation, even with introspection disabled. Requests whose composed
+    selection depth exceeds 500 now fail as validation errors with a single
+    `too much recursion` error, and the maintained adapters return 422.
+
+### reed-compiler
+
+ -  Fixed executable validation overflowing the thread stack when fragment
+    spreads compose a deeply nested selection. Validation now rejects any
+    operation or fragment, including unused fragments, whose selection depth
+    exceeds 500, reporting a single `too much recursion` error and skipping
+    the rest of validation. A definition's own selection set has depth 1, and
+    each nested selection set entered through a field, an inline fragment, or
+    a fragment spread adds one level. Such documents no longer report other
+    diagnostics alongside the recursion error.
+
+
 Version 0.4.3
 -------------
 
